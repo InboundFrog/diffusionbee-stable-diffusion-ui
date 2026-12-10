@@ -37,7 +37,7 @@
     "@vue/cli-plugin-eslint": "~5.0.0",
     "@vue/cli-service": "~5.0.0",
     "babel-eslint": "^10.1.0",
-    "electron": "^44.4.5",
+    "electron": "^44.12.2",
     "electron-builder": "^26.15.3",
     "eslint": "^7.32.0",
     "eslint-plugin-vue": "^8.0.3",
