@@ -3,6 +3,11 @@ import { app , screen } from 'electron'
 import settings from 'electron-settings';
 
 const path = require('path');
+const confine_path = require('./confine_path');
+
+// renderer-supplied paths are confined here (or to paths the user picked in a save dialog)
+const DB_HOME = path.join(require('os').homedir(), ".diffusionbee");
+const save_dialog_paths = new Set();
 
 var win;
 
@@ -36,6 +41,8 @@ ipcMain.on('save_dialog', (event, ...args) => {
             }]
           })
 
+     if (save_path)
+         save_dialog_paths.add(save_path);
      event.returnValue = save_path;
 } )
 
@@ -134,7 +141,11 @@ ipcMain.on('open_url', (event, url) => {
 ipcMain.on('save_file', (event, arg) => {
     let p1 = arg.split("||")[0];
     let p2 = arg.split("||")[1];
-    require('fs').copyFileSync(p1, p2);
+    // only to a destination the user just chose in save_dialog
+    if (save_dialog_paths.delete(p2))
+        require('fs').copyFileSync(p1, p2);
+    else
+        console.log("save_file: destination not from save_dialog: " + p2);
     event.returnValue = '';
 })
 
@@ -386,17 +397,15 @@ function save_json(data , fname ){
         fs.mkdirSync(save_dir, { recursive: true });
     }
 
-    let data_path = path.join(homedir , ".diffusionbee" , fname )
+    let data_path = confine_path(DB_HOME, fname)
     fs.writeFileSync( data_path, JSON.stringify(data) );
 }
 
 
 
 function load_data(fname){
-    const path = require('path');
     const fs = require('fs');
-    const homedir = require('os').homedir();
-    let data_path = path.join(homedir , ".diffusionbee" , fname );
+    let data_path = confine_path(DB_HOME, fname);
 
     if (fs.existsSync(data_path)){
         let json_str = fs.readFileSync( data_path );
@@ -412,26 +421,30 @@ function load_data(fname){
 }
 
 ipcMain.on('save_data', (event, arg , fname ) => {
-    if(fname)
-        save_json(arg, fname)
-    else
-        save_json(arg, "data.json")
-    event.returnValue = true ;
+    try {
+        save_json(arg, fname || "data.json")
+        event.returnValue = true ;
+    } catch (err) {
+        console.log(err)
+        event.returnValue = false ;
+    }
 })
 
 
 ipcMain.on('load_data', (event, fname) => {
-    if(fname)
-        event.returnValue = load_data(fname)
-    else
-        event.returnValue = load_data("data.json")
+    try {
+        event.returnValue = load_data(fname || "data.json")
+    } catch (err) {
+        console.log(err)
+        event.returnValue = {} ;
+    }
 })
 
 
 ipcMain.on('delete_file', (event, fpath) => {
     const fs = require('fs');
     try{
-        fs.unlinkSync(fpath);
+        fs.unlinkSync(confine_path(DB_HOME, fpath)); // app-owned files only (downloaded assets, MLX conversions)
         console.log("deleted")
         event.returnValue = true;
     } catch {
@@ -670,6 +683,15 @@ ipcMain.on('download-file', async (event, url, dest, downloadId) => {
     const kick = () => {
         clearTimeout(timer);
         timer = setTimeout(() => ctrl.abort(new Error("download timed out")), 20000);
+    }
+
+    // validated before the try: its catch unlinks dest
+    try {
+        if (!/^https:\/\//i.test(url))
+            throw new Error("only https downloads are allowed");
+        dest = confine_path(path.join(DB_HOME, "downloaded_assets"), dest);
+    } catch (err) {
+        return send('error', err.message);
     }
 
     try {
