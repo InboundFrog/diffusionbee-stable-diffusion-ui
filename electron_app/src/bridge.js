@@ -86,7 +86,7 @@ function start_bridge() {
 
         if(is_app_closing){
             if (win){
-                 app.exit(1);
+                 app.exit(0);
             }
             return;
         }
@@ -105,7 +105,8 @@ function start_bridge() {
         }
         else{
 
-            dialog.showMessageBox({ message: "Backend quit unexpectedly. " + last_few_err });
+            // sync: the async variant returned immediately and app.exit() killed it before it was shown
+            dialog.showMessageBoxSync({ message: "Backend quit unexpectedly. " + last_few_err });
 
             if (win)
             {

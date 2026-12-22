@@ -3,16 +3,32 @@
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
-// Narrow shim with the same call signatures the renderer already uses.
+// Narrow shim with the same call signatures the renderer already uses, limited to the channels it actually uses
+// (a compromised renderer must not reach every ipcMain handler). Add a channel here when the renderer starts using it.
 // (Exposing the ipcRenderer object itself no longer works over contextBridge.)
+const SEND = new Set(['download_hf_model', 'download-file'])
+const SEND_SYNC = new Set([
+    'copy_to_clipboard', 'close_window', 'delete_file', 'dont_show_dialog_on_quit', 'file_dialog', 'freeze_win',
+    'get_assets_dir', 'get_total_ram_gb', 'load_data', 'native_alert', 'native_confirm', 'open_url', 'save_b64_image',
+    'save_data', 'save_dialog', 'save_file', 'show_about', 'show_dialog_on_quit', 'to_python_sync', 'unfreeze_win',
+])
+const INVOKE = new Set(['find_cached_hf_models', 'inspect_model', 'list_cached_hf_repos', 'repo_info', 'run_realesrgan'])
+const RECEIVE = new Set(['to_renderer', 'to_download'])
+
+function allowed(set, channel) {
+    if (!set.has(channel))
+        throw new Error(`ipc channel not allowed: ${channel}`)
+    return channel
+}
+
 contextBridge.exposeInMainWorld('ipcRenderer', {
-    send: (channel, ...args) => ipcRenderer.send(channel, ...args),
-    sendSync: (channel, ...args) => ipcRenderer.sendSync(channel, ...args),
-    invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    send: (channel, ...args) => ipcRenderer.send(allowed(SEND, channel), ...args),
+    sendSync: (channel, ...args) => ipcRenderer.sendSync(allowed(SEND_SYNC, channel), ...args),
+    invoke: (channel, ...args) => ipcRenderer.invoke(allowed(INVOKE, channel), ...args),
     // the real IpcRendererEvent can't cross the bridge; listeners get (event-stub, ...args)
     on: (channel, fn) => {
         const listener = (e, ...args) => fn({ senderId: e.senderId }, ...args)
-        ipcRenderer.on(channel, listener)
+        ipcRenderer.on(allowed(RECEIVE, channel), listener)
         return () => ipcRenderer.removeListener(channel, listener)
     },
 })
